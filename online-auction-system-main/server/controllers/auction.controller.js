@@ -85,32 +85,59 @@ export const auctionById = async (req, res) => {
 export const placeBid = async (req, res) => {
     try {
         await connectDB();
-        const { bidAmount } = req.body;
+
+        // Convert bidAmount to a number (fixes >1000 bug)
+        const bidAmountNum = Number(req.body.bidAmount);
+        if (isNaN(bidAmountNum)) {
+            return res.status(400).json({ message: "Invalid bid amount" });
+        }
+
         const user = req.user.id;
         const { id } = req.params;
 
-        const product = await Product.findById(id).populate('bids.bidder', "name");
-        if (!product) return res.status(404).json({ message: "Auction not found" });
+        const product = await Product.findById(id).populate("bids.bidder", "name");
+        if (!product) {
+            return res.status(404).json({ message: "Auction not found" });
+        }
 
-        if (new Date(product.itemEndDate) < new Date()) return res.status(400).json({ message: "Auction has already ended" });
+        // Check if auction is already ended
+        if (new Date(product.itemEndDate) < new Date()) {
+            return res.status(400).json({ message: "Auction has already ended" });
+        }
 
+        // Bidding limits
         const minBid = Math.max(product.currentPrice, product.startingPrice) + 1;
-        const maxBid = Math.max(product.currentPrice, product.startingPrice) + 10;
-        if (bidAmount < minBid) return res.status(400).json({ message: `Bid must be at least Rs ${minBid}` })
-        if (bidAmount > maxBid) return res.status(400).json({ message: `Bid must be at max Rs ${maxBid}` })
+        const maxBid = Math.max(product.currentPrice, product.startingPrice) + 1000; // extended max range
 
+        if (bidAmountNum < minBid) {
+            return res.status(400).json({ message: `Bid must be at least Rs ${minBid}` });
+        }
+
+        if (bidAmountNum > maxBid) {
+            return res.status(400).json({ message: `Bid must be at max Rs ${maxBid}` });
+        }
+
+        // Add bid
         product.bids.push({
             bidder: user,
-            bidAmount: bidAmount,
-        })
+            bidAmount: bidAmountNum,
+        });
 
-        product.currentPrice = bidAmount;
+        // Update current price
+        product.currentPrice = bidAmountNum;
+
         await product.save();
-        res.status(200).json({ message: "Bid placed successfully" });
+
+        return res.status(200).json({ message: "Bid placed successfully" });
+
     } catch (error) {
-        res.status(500).json({ message: "Error placing bid", error: error.message })
+        return res.status(500).json({
+            message: "Error placing bid",
+            error: error.message,
+        });
     }
-}
+};
+
 
 export const dashboardData = async (req, res) => {
     try {
